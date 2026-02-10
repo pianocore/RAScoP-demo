@@ -8,16 +8,18 @@ import warnings
 from contextlib import contextmanager
 from pathlib import Path
 
-import numba as nb
 import numpy as np
+import numba as nb
 import parangonar as pa
 import parangonar.match.matchers
 import partitura as pt
 from parangonar.dp.dtw import dtw_backtracking
 from symusic import Score
 
-from rascop.alignments.alignment import Alignment, AlignmentNote, AlignmentPair
+from .aligner import Aligner
+from ..alignment import Alignment, AlignmentNote, AlignmentPair
 from ...midi.preprocess import preprocess_midi
+from ...partitura.utils import load_performance_note_array
 from ...utils import ExplicitEnum
 
 
@@ -55,7 +57,7 @@ def time_limit(seconds):
         signal.alarm(0)
 
 
-class ParangonarAligner:
+class ParangonarAligner(Aligner):
     """ Wrapper for Parangonar Alignment Tool.
 
     Links:
@@ -64,14 +66,13 @@ class ParangonarAligner:
 
     def __init__(
             self,
-            midi_dir: str,
-            alignments_dir: str | None = None
+            midi_dir: str | Path | None = None,
+            alignments_dir: str | Path | None = None
     ):
-        self.midi_dir = midi_dir
+        self.midi_dir = Path(midi_dir) if alignments_dir is not None else None
         self.alignments_dir = Path(alignments_dir) if alignments_dir is not None else None
 
         self.matcher = pa.DualDTWNoteMatcher()
-        # self.matcher.onset_matcher = OnsetMatcherDTW()
         self.matcher.onset_matcher.dtw = DynamicTimeWarpingSingleLoop()
 
     def align(
@@ -81,10 +82,9 @@ class ParangonarAligner:
             score_note_array: np.ndarray | None = None,
             perf_note_array: np.ndarray | None = None,
             process_ornaments: bool = True,
-            force_recompute: bool = False,
-            save_alignment: bool = True,
-            memory_limit: int | None = None,
-            timeout: float | None = 1000.
+            save_alignment: bool = False,
+            timeout: float | None = 1000.,
+            memory_limit: int | None = None
     ):
         start_time = time.perf_counter()
 
@@ -116,9 +116,7 @@ class ParangonarAligner:
             with warnings.catch_warnings(), time_limit(time_left):
                 warnings.simplefilter("ignore")
                 if perf_note_array is None:
-                    perf_note_array = pt.load_performance_midi(
-                        filename=perf_midi, merge_tracks=len(Score(perf_midi).tracks) > 1
-                    )
+                    perf_note_array = load_performance_note_array(midi_path=perf_midi)
         except TimeoutError:
             msg = f"TimeoutExpired@pt.load_performance_midi: computation of the performance note array " \
                   f"exceeded time limit of {time_left:.2f}s"
@@ -154,8 +152,11 @@ class ParangonarAligner:
             return None, paths, [msg]
 
         # prepare alignment name and path
-        perf_name = os.path.relpath(perf_midi, self.midi_dir).replace(FILE_EXT[FileType.MIDI], "")
-        score_name = os.path.relpath(score_midi, self.midi_dir).replace(FILE_EXT[FileType.MIDI], "")
+        if self.midi_dir is not None:
+            perf_name = os.path.relpath(perf_midi, self.midi_dir).replace(FILE_EXT[FileType.MIDI], "")
+            score_name = os.path.relpath(score_midi, self.midi_dir).replace(FILE_EXT[FileType.MIDI], "")
+        else:
+            perf_name, score_name = os.path.basename(perf_midi), os.path.basename(score_midi)
         score_short_name = os.path.basename(score_name)
 
         align_name = f"{perf_name}_{score_short_name}"
@@ -202,11 +203,11 @@ class ParangonarAligner:
                 paths[DataType.ALIGNMENT][FileType.ALIGN.value] = align_path
 
                 os.makedirs(os.path.dirname(align_path), exist_ok=True)
-                alignment.write(str(align_path))
 
-                alignment = Alignment(path=str(align_path))
-            else:
                 alignment.preprocess_pairs(sort=True, score_first=False, clean_duplicates=True)
+                alignment.write(str(align_path))
+                alignment.preprocess_pairs(sort=True, score_first=True, clean_duplicates=False)
+
         except Exception as e:
             msg = f"Error@process_alignment: post-processing of the alignment failed with ({repr(e)})"
             return None, paths, [msg]
@@ -226,13 +227,6 @@ class ParangonarAligner:
             process_ornaments=process_ornaments and score is not None,
             score_part=score[0] if score is not None else None
         )  # if a score part is passed, ornaments can be handled separately
-
-
-def element_of_set_metric(element_, set_):
-    """
-    metric that evaluates occurence of vec2 (scalar) in vec1 (vector n-dim)
-    """
-    return element_ not in set_
 
 
 class DynamicTimeWarping(object):
@@ -268,7 +262,6 @@ class DynamicTimeWarpingSingleLoop(object):
     """
     pure python vanilla Dynamic Time Warping
     """
-
     def __call__(
             self,
             X, Y,
@@ -459,6 +452,5 @@ def unique_alignments(xs, ys, threshold=None):
                 )
             used_x.update(set(np.unique(current_x)))
     return tuples
-
 
 parangonar.match.matchers.unique_alignments = unique_alignments

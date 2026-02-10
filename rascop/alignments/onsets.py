@@ -17,6 +17,7 @@ def get_mean_onset_time(
         proj_time: float | None = None,
         min_deviation: float = 0.02,
         max_deviation: float = 0.25,
+        num_deviations: int = 2,
         max_tempo_change: float = 0.5,
         min_time_shift: float | None = None,
         max_time_shift: float | None = None
@@ -43,7 +44,7 @@ def get_mean_onset_time(
         if len(included_indices) > 1:
             abs_deviations = np.abs(current_perf_times - mean_onset_time)
             sigma = np.sqrt((abs_deviations ** 2).mean())
-            threshold_onset = min(max_deviation, max(min_deviation, 2 * sigma))
+            threshold_onset = min(max_deviation, max(min_deviation, num_deviations * sigma))
             is_onset_outlier = abs_deviations.max() > threshold_onset
 
         # check for tempo outliers
@@ -368,7 +369,7 @@ def compute_onset_position_pairs(
             all_shifted_indices.append(shifted_indices["note"][0][1])
 
         if all_shifted_indices:
-            for idx in np.unique(np.concatenate(all_shifted_indices)):
+            for idx in np.unique(np.concatenate(all_shifted_indices).astype(int)):
                 pair_idx = perf_to_pair[idx]
                 pair_note = alignment.pairs[pair_idx].perf_note
                 if pair_idx != -1 and pair_note is not None:

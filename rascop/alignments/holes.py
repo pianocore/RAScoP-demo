@@ -127,8 +127,7 @@ class AlignmentHoleProcessor:
                 score_holes=False, threshold=performance_threshold, window=window
             )
             if len(perf_hole_ticks) > 0:
-                tempos = (np.diff(perf_hole_ticks) / np.diff(perf_hole_times)).reshape(
-                    -1) / self.perf_midi.ticks_per_quarter * 60
+                tempos = (np.diff(perf_hole_ticks) / np.diff(perf_hole_times)).reshape(-1) / self.perf_midi.ticks_per_quarter * 60
                 mask = (tempos < 15) | (tempos > 480)
                 perf_hole_ticks, perf_hole_times = perf_hole_ticks[mask], perf_hole_times[mask]
 

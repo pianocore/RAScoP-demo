@@ -24,8 +24,6 @@ def interpolate_missing_notes(
         prefilter: bool = False,
         min_time_shift: float = 0.03  # for overlapping notes, used during `prefilter`
 ):
-    # alignment.preprocess_pairs(sort=True, clean_duplicates=False)  # move outside
-
     pair_to_score, score_to_pair = alignment.match_with_midi(score_midi, is_score_midi=True)
     pair_to_perf, perf_to_pair = alignment.match_with_midi(perf_midi, is_score_midi=False)
 
@@ -278,8 +276,7 @@ def interpolate_missing_notes(
         return perf_midi, alignment, new_notes, num_remove_notes
 
     perf_notes, sort_ids = sort_notes(perf_notes, order="time")
-    # min_shift = perf_midi.ticks_per_quarter if ttype == "tick" else min_time_shift
-    perf_midi.tracks[0].notes = perf_notes = cut_overlapping_notes(perf_notes)  # , min_shift=min_shift)
+    perf_midi.tracks[0].notes = perf_notes = cut_overlapping_notes(perf_notes)
 
     unsort_ids = np.argsort(sort_ids)
     for idx in np.arange(len(perf_notes)):
